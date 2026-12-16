@@ -1,0 +1,271 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>社長名刺</title>
+<meta name="theme-color" content="#1f4e78">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="社長名刺">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="robots" content="noindex, nofollow">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<style>
+  :root { --main:#1f4e78; --bg:#f3f5f8; --line:#dde2e8; --sub:#667; }
+  * { box-sizing: border-box; }
+  body { margin:0; font-family:-apple-system,"Hiragino Sans","Yu Gothic",sans-serif; background:var(--bg); color:#222; font-size:16px; }
+  header { background:var(--main); color:#fff; padding:10px 14px 6px; position:sticky; top:0; z-index:5; }
+  header h1 { margin:0 0 6px; font-size:17px; font-weight:600; }
+  header small { opacity:.8; font-weight:400; font-size:12px; margin-left:6px; }
+  #q { width:100%; padding:10px 12px; font-size:16px; border:0; border-radius:8px; }
+  .tabs { display:flex; gap:6px; margin-top:8px; }
+  .tabs button { flex:1; padding:8px 0; border:0; border-radius:8px 8px 0 0; background:rgba(255,255,255,.18); color:#fff; font-size:14px; }
+  .tabs button.on { background:var(--bg); color:var(--main); font-weight:600; }
+  main { padding:8px 0 40px; }
+  .row { display:block; width:100%; text-align:left; background:#fff; border:0; border-bottom:1px solid var(--line); padding:11px 14px; font-size:16px; }
+  .row .n { font-weight:600; }
+  .row .s { color:var(--sub); font-size:13px; margin-top:2px; }
+  .grp { margin:8px 0 0; }
+  .grp > .gh { display:flex; justify-content:space-between; width:100%; background:#e7ecf2; border:0; padding:11px 14px; font-size:15px; font-weight:600; text-align:left; }
+  .grp .cnt { color:var(--sub); font-weight:400; }
+  .note { color:var(--sub); font-size:12px; padding:8px 14px; }
+  .msg { padding:30px 16px; color:var(--sub); text-align:center; line-height:1.7; }
+  #detail { position:fixed; inset:0; background:var(--bg); overflow-y:auto; z-index:10; display:none; }
+  #detail .bar { background:var(--main); color:#fff; padding:10px 14px; position:sticky; top:0; }
+  #detail .bar button { background:none; border:0; color:#fff; font-size:16px; padding:4px 0; }
+  .card { background:#fff; margin:10px; border-radius:10px; padding:14px; }
+  .card h2 { margin:0; font-size:21px; }
+  .card .kana { color:var(--sub); font-size:13px; margin-bottom:6px; }
+  .card .co { margin-top:8px; font-size:15px; }
+  .act { display:block; padding:12px 8px; border-top:1px solid var(--line); color:var(--main); text-decoration:none; font-size:16px; word-break:break-all; }
+  .act small { display:block; color:var(--sub); font-size:12px; }
+  .imgs img { width:100%; border:1px solid var(--line); border-radius:6px; margin-bottom:8px; }
+  .hist { border-top:1px solid var(--line); padding:8px 0; font-size:14px; }
+  .badge { display:inline-block; background:#fde8c8; color:#8a5200; border-radius:4px; font-size:12px; padding:1px 6px; margin-left:6px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>社長名刺<small id="meta"></small></h1>
+  <input id="q" type="search" placeholder="名前・社名・電話番号などで検索" autocomplete="off">
+  <div class="tabs">
+    <button data-t="list" class="on">一覧</button>
+    <button data-t="company">会社別</button>
+    <button data-t="industry">業界別</button>
+  </div>
+</header>
+<main id="main"><div class="msg">読み込み中…</div></main>
+<div id="detail"></div>
+
+<script>
+const API = 'https://script.google.com/macros/s/AKfycbw2pyXvVsO1VvUrAAAYBDBE6vKWyaNmZx06WrBFLpJLasnGoXiZ81O1uT-tpJxxnXYaCw/exec';
+const VERSION = 'v4';
+
+// 合言葉は専用リンクの「#k=…」から受け取り、この端末に保存する（#以降はサーバーには送られない）
+function readToken() {
+  const m = location.hash.match(/[#&]k=([A-Za-z0-9_-]{20,80})/);
+  try {
+    if (m) { localStorage.setItem('mk', m[1]); return m[1]; }
+    return localStorage.getItem('mk') || '';
+  } catch (e) { return m ? m[1] : ''; }
+}
+const TOKEN = readToken();
+let MODE = 'fetch';
+try { MODE = localStorage.getItem('mode') || 'fetch'; } catch (e) {}
+
+function viaFetch(url, ms) {
+  const ctl = new AbortController();
+  const t = setTimeout(() => ctl.abort(), ms);
+  return fetch(url, { credentials: 'omit', signal: ctl.signal })
+    .then((r) => { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
+    .finally(() => clearTimeout(t));
+}
+function viaJsonp(url, ms) {
+  return new Promise((resolve, reject) => {
+    const cb = 'cb' + Date.now() + Math.floor(Math.random() * 1e6);
+    const s = document.createElement('script');
+    const timer = setTimeout(() => { cleanup(); reject(new Error('timeout')); }, ms);
+    function cleanup() { clearTimeout(timer); delete window[cb]; s.remove(); }
+    window[cb] = (d) => { cleanup(); resolve(d); };
+    s.onerror = () => { cleanup(); reject(new Error('script error')); };
+    s.src = url + '&callback=' + cb;
+    document.head.appendChild(s);
+  });
+}
+// fetch → だめならJSONP。成功した方式を覚えて次回から先に使う
+async function api(params) {
+  const url = API + '?' + new URLSearchParams(Object.assign({ k: TOKEN }, params)).toString();
+  const order = MODE === 'jsonp' ? ['jsonp', 'fetch'] : ['fetch', 'jsonp'];
+  let lastErr;
+  for (const m of order) {
+    try {
+      const d = await (m === 'fetch' ? viaFetch(url, 20000) : viaJsonp(url, 60000));
+      MODE = m;
+      try { localStorage.setItem('mode', m); } catch (e) {}
+      if (!d.ok) { const er = new Error(d.error || 'error'); er.api = true; throw er; }
+      return d;
+    } catch (e) { if (e.api) throw e; lastErr = e; }
+  }
+  throw lastErr;
+}
+let PEOPLE = [], TAB = 'list';
+const $ = (id) => document.getElementById(id);
+
+function el(tag, props, children) {
+  const e = document.createElement(tag);
+  for (const k in (props || {})) {
+    if (k === 'text') e.textContent = props[k];
+    else if (k === 'cls') e.className = props[k];
+    else if (k === 'on') for (const ev in props.on) e.addEventListener(ev, props.on[ev]);
+    else e.setAttribute(k, props[k]);
+  }
+  (children || []).forEach((c) => c && e.appendChild(c));
+  return e;
+}
+
+// 検索用に正規化（全角半角・大文字小文字・カタカナ/ひらがな・空白とハイフンを無視）
+function norm(s) {
+  return String(s || '').normalize('NFKC').toLowerCase()
+    .replace(/[ァ-ヶ]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 0x60))
+    .replace(/[\s\-ー‐－]/g, '');
+}
+
+function load() {
+  if (!TOKEN) {
+    $('main').replaceChildren(el('div', { cls: 'msg', text: 'このアプリは、専用のリンクから開いてください。' }));
+    return;
+  }
+  api({ a: 'data' })
+    .then((r) => {
+      const d = r.data;
+      PEOPLE = d.people;
+      PEOPLE.forEach((p) => {
+        p._hay = norm([p.name, p.kana, p.company, p.dept, p.title, p.tel, p.mobile, p.email, p.address].join(' '));
+      });
+      $('meta').textContent = d.count + '人・更新 ' + d.updated;
+      render();
+    })
+    .catch((e) => {
+      const forbidden = e && e.message === 'forbidden';
+      $('main').replaceChildren(el('div', { cls: 'msg', text: forbidden
+        ? 'リンクが古いか、正しくありません。新しいリンクをもらってください。（' + VERSION + '）'
+        : '読み込めませんでした。電波を確認して、少ししてからもう一度開いてください。（' + VERSION + '：' + (e && e.message ? e.message : e) + '）' }));
+    });
+}
+
+function sortKey(p) { return norm(p.kana || p.name); }
+function sortPeople(a) { return a.slice().sort((x, y) => sortKey(x).localeCompare(sortKey(y), 'ja')); }
+
+function personRow(p, showCompany) {
+  const sub = (showCompany === false ? [p.dept, p.title] : [p.company, p.title]).filter(Boolean).join('　');
+  const b = el('button', { cls: 'row', on: { click: () => openDetail(p) } }, [
+    el('div', { cls: 'n', text: p.name }),
+    el('div', { cls: 's', text: sub }),
+  ]);
+  return b;
+}
+
+function group(title, count, makeRows, open) {
+  const body = el('div');
+  body.style.display = open ? 'block' : 'none';
+  let built = false;
+  const build = () => { if (!built) { makeRows().forEach((r) => body.appendChild(r)); built = true; } };
+  if (open) build();
+  const head = el('button', { cls: 'gh', on: { click: () => {
+    const show = body.style.display === 'none';
+    if (show) build();
+    body.style.display = show ? 'block' : 'none';
+  } } }, [el('span', { text: title }), el('span', { cls: 'cnt', text: count + '人' })]);
+  return el('div', { cls: 'grp' }, [head, body]);
+}
+
+function render() {
+  const main = $('main');
+  const q = norm($('q').value);
+  const kids = [];
+  if (q) {
+    const hit = sortPeople(PEOPLE.filter((p) => p._hay.includes(q)));
+    kids.push(el('div', { cls: 'note', text: '検索結果 ' + hit.length + '件' }));
+    hit.forEach((p) => kids.push(personRow(p, true)));
+  } else if (TAB === 'list') {
+    sortPeople(PEOPLE).forEach((p) => kids.push(personRow(p, true)));
+  } else if (TAB === 'company') {
+    const m = new Map();
+    PEOPLE.forEach((p) => { if (!m.has(p.companyKey)) m.set(p.companyKey, []); m.get(p.companyKey).push(p); });
+    Array.from(m.entries()).sort((a, b) => a[0].localeCompare(b[0], 'ja')).forEach(([k, ps]) => {
+      kids.push(group(ps[0].company || '（会社名なし）', ps.length, () => sortPeople(ps).map((p) => personRow(p, false)), false));
+    });
+  } else {
+    kids.push(el('div', { cls: 'note', text: '業界は会社名から推定したものです。「未分類」は会社名だけでは判断できなかった会社です。' }));
+    const m = new Map();
+    PEOPLE.forEach((p) => { if (!m.has(p.industry)) m.set(p.industry, []); m.get(p.industry).push(p); });
+    Array.from(m.entries()).sort((a, b) => (a[0] === '未分類') - (b[0] === '未分類') || b[1].length - a[1].length).forEach(([k, ps]) => {
+      kids.push(group(k, ps.length, () => ps.slice().sort((x, y) => x.companyKey.localeCompare(y.companyKey, 'ja') || sortKey(x).localeCompare(sortKey(y), 'ja')).map((p) => personRow(p, true)), false));
+    });
+  }
+  if (!kids.length) kids.push(el('div', { cls: 'msg', text: '該当する名刺がありません' }));
+  main.replaceChildren(...kids);
+}
+
+function action(href, label, sub) {
+  return el('a', { cls: 'act', href }, [document.createTextNode(label), sub ? el('small', { text: sub }) : null]);
+}
+function telHref(s) { return 'tel:' + String(s).replace(/[^0-9+]/g, ''); }
+
+function openDetail(p) {
+  const d = $('detail');
+  const acts = [];
+  if (p.mobile) acts.push(action(telHref(p.mobile), '📱 ' + p.mobile, '携帯に発信'));
+  if (p.tel) acts.push(action(telHref(p.tel), '☎ ' + p.tel, '電話に発信'));
+  if (p.email) acts.push(action('mailto:' + encodeURIComponent(p.email).replace(/%40/g, '@'), '✉ ' + p.email, 'メールを作成'));
+  if (p.address) acts.push(action('https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(p.address),
+    '📍 ' + (p.zip ? '〒' + p.zip + ' ' : '') + p.address, '地図で開く'));
+  if (/^https?:\/\//i.test(p.url)) acts.push(action(p.url, '🌐 ' + p.url, 'ホームページを開く'));
+
+  const imgBox = el('div', { cls: 'imgs' });
+  const top = el('div', { cls: 'card' }, [
+    el('h2', { text: p.name }),
+    p.kana ? el('div', { cls: 'kana', text: p.kana }) : null,
+    el('div', { cls: 'co', text: [p.company, p.dept, p.title].filter(Boolean).join('　') }),
+    el('div', { cls: 'kana', text: p.industry + '（推定）　' + p.no }),
+  ]);
+  if (p.state && p.state !== '在籍') top.querySelector('h2').appendChild(el('span', { cls: 'badge', text: p.state }));
+  const hist = el('div', { cls: 'card' }, [el('b', { text: '接触履歴' })]);
+  if (!p.history.length) hist.appendChild(el('div', { cls: 'hist', text: 'まだ記録がありません' }));
+  p.history.forEach((h) => hist.appendChild(el('div', { cls: 'hist' }, [
+    el('div', { text: [h.date, h.place].filter(Boolean).join('　') }),
+    h.memo ? el('div', { text: h.memo }) : null,
+    h.next ? el('div', { cls: 'kana', text: '次: ' + h.next + (h.due ? '（期限 ' + h.due + '）' : '') }) : null,
+  ])));
+  const back = el('button', { text: '← 戻る', on: { click: () => { d.style.display = 'none'; document.body.style.overflow = ''; } } });
+  d.replaceChildren(...[el('div', { cls: 'bar' }, [back]), top, acts.length ? el('div', { cls: 'card' }, acts) : null,
+    p.images.length ? el('div', { cls: 'card' }, [el('b', { text: '名刺' }), imgBox]) : null, hist].filter(Boolean));
+  d.style.display = 'block';
+  d.scrollTop = 0;
+  document.body.style.overflow = 'hidden';
+
+  p.images.forEach((name) => {
+    const ph = el('div', { cls: 'kana', text: '画像を読み込み中…' });
+    imgBox.appendChild(ph);
+    api({ a: 'img', name })
+      .then((r) => { const im = el('img', { alt: name }); im.src = r.uri; ph.replaceWith(im); })
+      .catch(() => { ph.textContent = '画像を表示できませんでした'; });
+  });
+}
+
+document.querySelectorAll('.tabs button').forEach((b) => b.addEventListener('click', () => {
+  TAB = b.dataset.t;
+  document.querySelectorAll('.tabs button').forEach((x) => x.classList.toggle('on', x === b));
+  $('q').value = '';
+  render();
+}));
+let timer = null;
+$('q').addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(render, 150); });
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+load();
+</script>
+</body>
+</html>
