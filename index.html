@@ -62,7 +62,7 @@
 
 <script>
 const API = 'https://script.google.com/macros/s/AKfycbw2pyXvVsO1VvUrAAAYBDBE6vKWyaNmZx06WrBFLpJLasnGoXiZ81O1uT-tpJxxnXYaCw/exec';
-const VERSION = 'v4';
+const VERSION = 'v5';
 
 // 合言葉は専用リンクの「#k=…」から受け取り、この端末に保存する（#以降はサーバーには送られない）
 function readToken() {
@@ -261,6 +261,7 @@ document.querySelectorAll('.tabs button').forEach((b) => b.addEventListener('cli
   document.querySelectorAll('.tabs button').forEach((x) => x.classList.toggle('on', x === b));
   $('q').value = '';
   render();
+  window.scrollTo(0, 0);
 }));
 let timer = null;
 $('q').addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(render, 150); });

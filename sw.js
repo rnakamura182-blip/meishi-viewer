@@ -1,6 +1,6 @@
 // 画面ファイルだけをキャッシュする（名刺データ・画像は通信先が別ドメインなので、ここでは一切保存しない）。
 // 通信できるときは常に最新を取り、できないときだけキャッシュを使う。
-const CACHE = 'meishi-viewer-v4';
+const CACHE = 'meishi-viewer-v5';
 self.addEventListener('install', (e) => { self.skipWaiting(); });
 self.addEventListener('activate', (e) => {
   e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => k !== CACHE).map((k) => caches.delete(k))))
